@@ -41,3 +41,38 @@ test('accounts, permission checks, review, reservation and collection',async()=>
  await run(admin,{action:'deactivate',target:student})
  await expect(read(student)).rejects.toThrow('Access denied')
 })
+test('reject forged PNG header',()=>expect(savePhoto('data:image/png;base64,iVBORw0KGgoAAAAAAAAAAAAAAABh')).rejects.toThrow('Photo'))
+test('staff rejection and both claim flags with private review',async()=>{
+ const actors={}
+ for(const n of ['agent','reviewer','visitor','finder']){
+ await run(null,make(n,n==='agent'?'Staff':'Student'))
+ actors[n]=(await login(make(n))).id
+ }
+ const {agent,reviewer,visitor,finder}=actors
+ await q("UPDATE ll_users SET role='Admin' WHERE id=$1",reviewer)
+ const read=id=>run(id,{action:'read'})
+ await run(reviewer,{action:'deny',target:agent})
+ await expect(run(agent,post)).rejects.toThrow('not verified')
+ await run(visitor,{...post,kind:'Lost'})
+ expect((await read(visitor)).posts.find(p=>p.author===visitor).photo).toMatch(/^data:image\/jpeg/)
+ for(let i=0;i<4;i++){
+ await run(finder,{...post,description:'test'+i})
+ const target=(await read(visitor)).posts.find(p=>p.description==='test'+i).id
+ await run(visitor,{action:'claim',target,proof:'mark',message:'test'})
+ const c=(await read(reviewer)).claims.find(x=>x.post===target)
+ if(i<2)await run(reviewer,{action:'reject',target:c.id})
+ if(i===2)expect(c.flag).toMatch(/rejections/)
+ if(i===3){
+ expect(c.flag).toMatch(/24 hours/)
+ expect(c.status).toBe('Pending')
+ expect((await read(visitor)).claims.find(x=>x.id===c.id).flag).toBeUndefined()
+ await run(reviewer,{action:'approve',target:c.id})
+ }
+ }
+ const target=(await read(visitor)).posts.find(p=>p.author===visitor).id
+ await run(reviewer,{action:'close',target})
+ expect((await read(visitor)).posts.find(p=>p.id===target).status).toBe('Closed')
+ await run(reviewer,{action:'delete',target})
+ expect((await read(visitor)).posts.some(p=>p.id===target)).toBe(false)
+})
+test.each([{name:''},{password:'short'},{confirm:'other'},{email:'a@x.org'}])('registration rejects %j',d=>expect(run(null,{...make('candidate'),...d})).rejects.toThrow())
