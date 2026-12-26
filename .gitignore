@@ -1,0 +1,8 @@
+node_modules/
+.next/
+.env*
+*.sqlite*
+uploads/
+__pycache__/
+.pytest_cache/
+coverage/

@@ -1,0 +1,41 @@
+const {chromium}=require('playwright'),fs=require('fs')
+;(async()=>{const browser=await chromium.launch({channel:'chrome',headless:true,args:['--disable-gpu']})
+try{const p=await browser.newPage({viewport:{width:1190,height:790},deviceScaleFactor:1.35})
+p.setDefaultTimeout(9000)
+const snap=async n=>{await p.screenshot({path:'../shots/'+n+'.png',fullPage:true});console.log(n)}
+const click=name=>p.getByRole('button',{name,exact:true}).first().click()
+const fill=async d=>{for(const [k,v] of Object.entries(d))await p.locator('[name='+k+']').fill(v)}
+const see=async text=>p.getByText(text,{exact:true}).first().waitFor()
+if(process.env.DATABASE_URL||process.env.CLOUDINARY_URL||!process.env.LL_FILE)throw Error('Run only on an isolated local SQLite demo')
+fs.mkdirSync('../shots',{recursive:true})
+const {q}=require('./lib/db')
+const password=require('crypto').randomBytes(15).toString('hex')
+const tag=Date.now()
+const user=n=>({email:n+tag+'@ucp.edu.pk',password})
+const login=async n=>{await fill(user(n));await click('Login');await see('Log out')}
+const logout=async()=>{await click('Log out');await see('Login')}
+await p.goto('http://127.0.0.1:3210',{waitUntil:'networkidle'})
+await snap('login')
+for(const n of ['office','finder','owner','teacher']){
+ await click('Create an account')
+ if(n==='office')await snap('register')
+ await fill({name:'Demo '+n,...user(n),confirm:password})
+ if(n==='teacher')await p.selectOption('select','Staff')
+ await click('Register');await see('Registration successful')
+}
+await q("UPDATE ll_users SET role='Admin' WHERE email=$1",user('office').email)
+await login('finder')
+await click('Report found');await snap('found')
+const input={building:'Block B',room:'204',day:'2026-12-12',approx:'11:25',description:'Canvas bag left beside the window.'}
+await fill(input)
+const photo=await p.evaluate(()=>{let c=document.createElement('canvas');c.width=440;c.height=300;let g=c.getContext('2d');g.fillStyle='#e8dcca';g.fillRect(0,0,440,300);g.lineWidth=15;g.strokeStyle='#244e46';g.beginPath();g.arc(220,114,52,Math.PI,Math.PI*2);g.stroke();g.fillStyle='#32665a';g.fillRect(125,100,190,140);g.fillStyle='#eac379';g.fillRect(171,145,98,54);return c.toDataURL().split(',')[1]})
+await p.setInputFiles('input[type=file]',{name:'bag.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')})
+await click('Post item');await p.locator('.notice').waitFor();console.log(await p.locator('.notice').innerText());await see('Your found item has been posted');await logout()
+await login('owner')
+await click('Report lost');await snap('lost');await fill(input);await click('Post item');await see('Your lost item has been posted');await snap('posts')
+await click('Browse');await snap('browse');await fill({room:'X99'});await click('Apply filters');await see('No items found');await click('Clear Filters')
+await click('Claim');await snap('claim');await fill({proof:'Initials on inside tag',message:'I can bring the receipt.'});await click('Submit claim');await see('Your claim has been submitted');await snap('claims');await logout()
+await login('office');await snap('manage');await click('Staff verification');await snap('staff');await click('Verify');await see('Account updated')
+await click('Manage');await click('Approve');await see('Claim updated');await click('Mark collected');await see('Collected');await logout()
+await login('owner');await click('My claims');await see('Collected');console.log('PASS: owner sees collection')
+}catch(e){console.error(e.message);process.exitCode=1}finally{await browser.close()}})()

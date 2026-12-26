@@ -1,0 +1,1 @@
+module.exports={devIndicators:false,serverExternalPackages:['postgres','cloudinary'],poweredByHeader:false}
